@@ -1,0 +1,18 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+package-lock.json
+
+# Tauri & Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Temporary icon source
+logo.png
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json

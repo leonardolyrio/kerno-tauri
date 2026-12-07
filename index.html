@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kerno — Diagnóstico, Limpeza e Logs do PC</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #eeeeeb;
+      --surface: #f7f7f5;
+      --surface-alt: #e4e4e0;
+      --ink: #1c1d1f;
+      --muted: #5c5e62;
+      --line: rgba(28, 29, 31, 0.14);
+      --line-strong: rgba(28, 29, 31, 0.28);
+      --accent: #ad4515;
+      --accent-hover: #8f3810;
+      --on-accent: #ffffff;
+      --ok: #146c43;
+      --warn: #8a5300;
+      --crit: #b42318;
+      --r-ctrl: 4px;
+      --r-panel: 6px;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .mono {
+      font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .panel {
+      background-color: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-panel);
+    }
+
+    .gh-grid {
+      display: grid;
+      grid-template-columns: repeat(52, 10px);
+      grid-template-rows: repeat(8, 10px);
+      gap: 3px;
+      width: max-content;
+    }
+
+    .slot-cell {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      border: 1px solid rgba(28, 29, 31, 0.08);
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.1s var(--ease), opacity 0.15s var(--ease);
+    }
+
+    .slot-cell:hover {
+      transform: scale(1.35);
+      outline: 1.5px solid var(--ink);
+      outline-offset: 0px;
+      z-index: 10;
+      position: relative;
+    }
+
+    .slot-cell.is-selected {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+      transform: scale(1.25);
+      z-index: 12;
+      position: relative;
+    }
+
+    .slot-cell.is-dimmed {
+      opacity: 0.16;
+    }
+
+    .gh-mini-grid {
+      display: grid;
+      grid-template-columns: repeat(39, 7px);
+      gap: 2px;
+      width: max-content;
+    }
+
+    .gh-mini-cell {
+      width: 7px;
+      height: 7px;
+      border-radius: 1.5px;
+    }
+
+    .switch-track {
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background-color: #c8c8c3;
+      border: 1px solid var(--line-strong);
+      position: relative;
+      transition: background-color 0.15s var(--ease);
+      flex-shrink: 0;
+    }
+
+    .switch-track[aria-checked="true"] {
+      background-color: var(--ok);
+      border-color: var(--ok);
+    }
+
+    .switch-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background-color: #ffffff;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.15s var(--ease);
+    }
+
+    .switch-track[aria-checked="true"] .switch-thumb {
+      transform: translateX(16px);
+    }
+
+    @keyframes pulseSkel {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 0.9; }
+    }
+
+    .skeleton-line {
+      background-color: var(--surface-alt);
+      border-radius: 3px;
+      animation: pulseSkel 1.2s ease-in-out infinite;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @keyframes scanSlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(350%); }
+    }
+
+    .scan-indicator {
+      animation: scanSlide 1s linear infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-[#ad4515] focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-white">
+    Pular para o conteúdo
+  </a>
+
+  <header class="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]">
+    <div class="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-2.5">
+        <svg viewBox="0 0 512 512" class="h-7 w-7 shrink-0" aria-hidden="true">
+          <rect x="0" y="0" width="512" height="512" rx="96" fill="#1c1d1f"/>
+          <rect x="128" y="118" width="68" height="276" rx="10" fill="#f7f7f5"/>
+          <polygon points="216,256 354,118 412,118 265,265 412,394 344,394 216,276" fill="#f7f7f5"/>
+          <rect x="324" y="222" width="68" height="68" rx="14" fill="#ad4515"/>
+        </svg>
+        <div class="flex flex-wrap items-baseline gap-2.5">
+          <span class="text-base font-semibold tracking-tight text-[var(--ink)]">Kerno</span>
+          <span id="hostHeaderMeta" class="mono text-xs text-[var(--muted)]">Iniciando leitura do sistema...</span>
+          <span class="mono inline-flex items-center gap-1 rounded-[3px] border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--ok)]" title="CPU, RAM e GPU atualizando a cada 2 segundos">
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--ok)]"></span>
+            LIVE 2s
+          </span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="adminBtn" type="button" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">
+          <i data-lucide="shield" class="h-3.5 w-3.5 text-[var(--warn)]" aria-hidden="true"></i>
+          <span id="adminBtnText">Abrir como Admin</span>
+        </button>
+        <button id="copyAiReportBtn" type="button" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)] disabled:opacity-50">
+          <i data-lucide="bot" class="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true"></i>
+          <span>Copiar p/ IA (.md)</span>
+        </button>
+        <button id="exportCardBtn" type="button" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">
+          <i data-lucide="share-2" class="h-3.5 w-3.5" aria-hidden="true"></i>
+          <span>Spec Card</span>
+        </button>
+        <button id="runScanBtn" type="button" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 text-xs font-medium text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)] disabled:opacity-55">
+          <i data-lucide="refresh-cw" class="h-3.5 w-3.5" aria-hidden="true"></i>
+          <span id="scanBtnText">Verificar novamente</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="scanProgressWrap" class="hidden h-[2px] w-full overflow-hidden bg-[var(--surface-alt)]">
+      <div class="scan-indicator h-full w-1/4 bg-[var(--accent)]"></div>
+    </div>
+  </header>
+
+  <main id="main-content" class="mx-auto max-w-[1280px] space-y-4 px-4 py-5 sm:px-6">
+    <section id="initialLoadingBanner" class="panel p-4">
+      <div class="flex items-center justify-between gap-3">
+        <div class="space-y-2">
+          <p class="text-xs font-medium text-[var(--ink)]">Lendo hardware, discos SMART, serviços e logs do Windows em segundo plano...</p>
+          <div class="skeleton-line h-3 w-64"></div>
+        </div>
+        <span class="mono text-xs text-[var(--muted)]">Aguarde</span>
+      </div>
+    </section>
+
+    <!-- Compact Hardware Strip (hidden on Home tab where larger cards are shown) -->
+    <section id="compactHardwareStrip" aria-label="Resumo de Hardware" class="panel hidden">
+      <div class="grid grid-cols-1 divide-y divide-[var(--line)] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+        <div class="px-4 py-3">
+          <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Processador</span>
+            <span id="cpuTempBadge" class="mono font-medium text-[var(--ink)]">—</span>
+          </div>
+          <p id="cpuNameText" class="mt-1 truncate text-sm font-medium text-[var(--ink)]">Carregando...</p>
+          <p id="cpuUsageText" class="mono mt-0.5 text-xs text-[var(--muted)]">—</p>
+        </div>
+
+        <div class="px-4 py-3 sm:border-l sm:border-[var(--line)] lg:border-l-0">
+          <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Placa de Vídeo</span>
+            <span id="gpuTempBadge" class="mono font-medium text-[var(--ink)]">—</span>
+          </div>
+          <p id="gpuNameText" class="mt-1 truncate text-sm font-medium text-[var(--ink)]">Carregando...</p>
+          <p id="gpuUsageText" class="mono mt-0.5 text-xs text-[var(--muted)]">—</p>
+        </div>
+
+        <div class="px-4 py-3 sm:border-t sm:border-[var(--line)] lg:border-t-0">
+          <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Memória RAM</span>
+            <span id="ramPctBadge" class="mono font-medium text-[var(--ok)]">—</span>
+          </div>
+          <p id="ramTotalText" class="mt-1 truncate text-sm font-medium text-[var(--ink)]">Carregando...</p>
+          <p id="ramUsageText" class="mono mt-0.5 text-xs text-[var(--muted)]">—</p>
+        </div>
+
+        <div class="px-4 py-3 sm:border-l sm:border-t sm:border-[var(--line)] lg:border-l-0 lg:border-t-0">
+          <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Placa-mãe & Sistema</span>
+            <span id="uptimeBadge" class="mono font-medium text-[var(--ink)]">—</span>
+          </div>
+          <p id="moboNameText" class="mt-1 truncate text-sm font-medium text-[var(--ink)]">Carregando...</p>
+          <p id="moboMetaText" class="mono mt-0.5 text-xs text-[var(--muted)]">—</p>
+        </div>
+      </div>
+    </section>
+
+    <nav aria-label="Seções do sistema" class="flex flex-wrap items-center gap-1 border-b border-[var(--line)] pb-2">
+      <button type="button" data-view="home" class="view-tab-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition">
+        <i data-lucide="layout-dashboard" class="h-3.5 w-3.5" aria-hidden="true"></i>
+        <span>Início</span>
+      </button>
+      <button type="button" data-view="disks" class="view-tab-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition">
+        <i data-lucide="hard-drive" class="h-3.5 w-3.5" aria-hidden="true"></i>
+        <span>Discos & Mapa SMART</span>
+      </button>
+      <button type="button" data-view="cleanup" class="view-tab-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition">
+        <i data-lucide="trash-2" class="h-3.5 w-3.5" aria-hidden="true"></i>
+        <span>Limpeza & Log</span>
+        <span id="navCleanupBadge" class="mono rounded-[3px] bg-[var(--surface-alt)] px-1.5 py-0.5 text-[10px] text-[var(--warn)]">0.0 GB</span>
+      </button>
+      <button type="button" data-view="optimize" class="view-tab-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition">
+        <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5" aria-hidden="true"></i>
+        <span>Otimizações Básicas</span>
+      </button>
+      <button type="button" data-view="logs" class="view-tab-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium transition">
+        <i data-lucide="file-warning" class="h-3.5 w-3.5" aria-hidden="true"></i>
+        <span>Logs & Tela Azul (BSOD)</span>
+        <span id="navBsodBadge" class="mono rounded-[3px] bg-[#b42318]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--crit)]">0 BSOD</span>
+      </button>
+    </nav>
+
+    <!-- VIEW 0: HOME DASHBOARD -->
+    <div id="view-home" class="space-y-4">
+      <!-- 4 Large Hardware Cards with low-opacity SVG background icons -->
+      <section aria-label="Visão Geral do Hardware" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <!-- CPU Card -->
+        <div class="panel relative overflow-hidden p-5">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="pointer-events-none absolute -bottom-2 -right-2 h-24 w-24 text-[var(--ink)] opacity-[0.06]" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>
+          </svg>
+          <div class="relative z-10">
+            <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+              <span class="font-medium uppercase tracking-wider">Processador</span>
+              <span id="homeCpuTemp" class="mono font-medium text-[var(--ink)]">—</span>
+            </div>
+            <p id="homeCpuName" class="mt-2 truncate text-sm font-semibold text-[var(--ink)]">Carregando...</p>
+            <p id="homeCpuUsage" class="mono mt-2 text-2xl font-semibold text-[var(--ink)]">—%</p>
+            <p id="homeCpuMeta" class="mono mt-1 text-xs text-[var(--muted)]">—</p>
+          </div>
+        </div>
+
+        <!-- GPU Card -->
+        <div class="panel relative overflow-hidden p-5">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="pointer-events-none absolute -bottom-2 -right-2 h-24 w-24 text-[var(--ink)] opacity-[0.06]" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="8" cy="12" r="3"/><circle cx="16" cy="12" r="3"/><path d="M6 18v2M10 18v2"/>
+          </svg>
+          <div class="relative z-10">
+            <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+              <span class="font-medium uppercase tracking-wider">Placa de Vídeo</span>
+              <span id="homeGpuTemp" class="mono font-medium text-[var(--ink)]">—</span>
+            </div>
+            <p id="homeGpuName" class="mt-2 truncate text-sm font-semibold text-[var(--ink)]">Carregando...</p>
+            <p id="homeGpuUsage" class="mono mt-2 text-2xl font-semibold text-[var(--ink)]">—%</p>
+            <p id="homeGpuMeta" class="mono mt-1 text-xs text-[var(--muted)]">—</p>
+          </div>
+        </div>
+
+        <!-- RAM Card -->
+        <div class="panel relative overflow-hidden p-5">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="pointer-events-none absolute -bottom-2 -right-2 h-24 w-24 text-[var(--ink)] opacity-[0.06]" aria-hidden="true">
+            <rect x="2" y="7" width="20" height="10" rx="1.5"/><path d="M6 10v4M10 10v4M14 10v4M18 10v4M5 17v2M9 17v2M15 17v2M19 17v2"/>
+          </svg>
+          <div class="relative z-10">
+            <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+              <span class="font-medium uppercase tracking-wider">Memória RAM</span>
+              <span id="homeRamPct" class="mono font-medium text-[var(--ok)]">—</span>
+            </div>
+            <p id="homeRamTotal" class="mt-2 truncate text-sm font-semibold text-[var(--ink)]">Carregando...</p>
+            <p id="homeRamUsed" class="mono mt-2 text-2xl font-semibold text-[var(--ink)]">— GB</p>
+            <p id="homeRamMeta" class="mono mt-1 text-xs text-[var(--muted)]">Em uso agora</p>
+          </div>
+        </div>
+
+        <!-- Motherboard & System Card -->
+        <div class="panel relative overflow-hidden p-5">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="pointer-events-none absolute -bottom-2 -right-2 h-24 w-24 text-[var(--ink)] opacity-[0.06]" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="5" height="5"/><path d="M15 7h2v6h-2zM7 15h6v2H7z"/>
+          </svg>
+          <div class="relative z-10">
+            <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+              <span class="font-medium uppercase tracking-wider">Placa-mãe &amp; Sistema</span>
+              <span id="homeUptime" class="mono font-medium text-[var(--ink)]">—</span>
+            </div>
+            <p id="homeMoboName" class="mt-2 truncate text-sm font-semibold text-[var(--ink)]">Carregando...</p>
+            <p id="homeOsName" class="mono mt-2 truncate text-lg font-semibold text-[var(--ink)]">—</p>
+            <p id="homeMoboMeta" class="mono mt-1 text-xs text-[var(--muted)]">—</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Row: Disk Donut Chart + Background Services -->
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <!-- Disk Usage Donut Chart -->
+        <section class="panel p-5 lg:col-span-6">
+          <div class="flex flex-col gap-3 border-b border-[var(--line)] pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="text-sm font-semibold text-[var(--ink)]">Armazenamento Total</h2>
+              <p class="text-xs text-[var(--muted)]">Soma dos discos internos (pendrives USB excluídos no padrão).</p>
+            </div>
+            <div id="homeDiskFilterBtns" class="flex flex-wrap items-center gap-1"></div>
+          </div>
+
+          <div class="mt-5 flex flex-col items-center gap-6 sm:flex-row">
+            <div class="relative h-44 w-44 shrink-0">
+              <svg viewBox="0 0 180 180" class="h-full w-full -rotate-90" role="img" aria-label="Gráfico de rosca de uso do disco">
+                <circle cx="90" cy="90" r="68" fill="none" stroke="#e4e4e0" stroke-width="20"/>
+                <circle id="homeDonutUsedArc" cx="90" cy="90" r="68" fill="none" stroke="#216e39" stroke-width="20" stroke-dasharray="427.25" stroke-dashoffset="427.25" stroke-linecap="butt" class="transition-all duration-300"/>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span id="homeDonutPct" class="mono text-2xl font-semibold text-[var(--ink)]">0%</span>
+                <span class="text-[11px] text-[var(--muted)]">usado</span>
+              </div>
+            </div>
+
+            <div class="w-full space-y-3">
+              <div>
+                <p id="homeDonutTitle" class="text-sm font-semibold text-[var(--ink)]">Todos os discos internos</p>
+                <p id="homeDonutSub" class="mono text-xs text-[var(--muted)]">—</p>
+              </div>
+              <div class="space-y-2 border-t border-[var(--line)] pt-3 text-xs">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-[var(--muted)]">
+                    <span class="h-2.5 w-2.5 rounded-[2px] bg-[#216e39]"></span> Espaço Usado
+                  </span>
+                  <span id="homeDonutUsedGb" class="mono font-semibold text-[var(--ink)]">— GB</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-2 text-[var(--muted)]">
+                    <span class="h-2.5 w-2.5 rounded-[2px] bg-[#e4e4e0] border border-[var(--line)]"></span> Espaço Livre
+                  </span>
+                  <span id="homeDonutFreeGb" class="mono font-semibold text-[var(--ok)]">— GB</span>
+                </div>
+                <div class="flex items-center justify-between border-t border-[var(--line)] pt-2">
+                  <span class="text-[var(--muted)]">Capacidade Total</span>
+                  <span id="homeDonutTotalGb" class="mono font-semibold text-[var(--ink)]">— GB</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Background Services -->
+        <section class="panel p-5 lg:col-span-6">
+          <div class="flex items-center justify-between border-b border-[var(--line)] pb-3.5">
+            <div>
+              <h2 class="text-sm font-semibold text-[var(--ink)]">Serviços em Segundo Plano</h2>
+              <p class="text-xs text-[var(--muted)]">Controle rápido para serviços como Jellyfin, Tailscale, Docker e outros detectados.</p>
+            </div>
+            <button id="refreshServicesBtn" type="button" class="rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">
+              Atualizar
+            </button>
+          </div>
+
+          <div id="homeServicesList" class="mt-2 divide-y divide-[var(--line)]"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- VIEW 1: DISKS & SMART -->
+    <div id="view-disks" class="hidden grid-cols-1 gap-4 lg:grid-cols-12">
+      <aside class="space-y-4 lg:col-span-4">
+        <section class="panel p-3.5">
+          <div class="mb-2.5 flex items-center justify-between">
+            <h2 id="drivesCountTitle" class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Unidades Detectadas</h2>
+            <span id="drivesTotalSpace" class="mono text-xs text-[var(--muted)]">—</span>
+          </div>
+          <div id="driveTabs" class="divide-y divide-[var(--line)] border-t border-[var(--line)]"></div>
+        </section>
+
+        <section class="panel p-3.5">
+          <div class="mb-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Alertas</h2>
+              <span id="alertCountBadge" class="mono text-xs font-medium text-[var(--warn)]">0</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="restoreAlertsBtn" type="button" class="hidden text-[11px] text-[var(--muted)] hover:text-[var(--ink)]">Restaurar</button>
+              <button id="clearAllAlertsBtn" type="button" class="text-[11px] text-[var(--muted)] hover:text-[var(--ink)]">Limpar tudo</button>
+            </div>
+          </div>
+          <div id="diagnosticsList" class="divide-y divide-[var(--line)] border-t border-[var(--line)]"></div>
+        </section>
+      </aside>
+
+      <div class="space-y-4 lg:col-span-8">
+        <section class="panel p-4">
+          <div class="flex flex-col gap-3 border-b border-[var(--line)] pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 id="driveCapacityTitle" class="text-base font-semibold text-[var(--ink)]"></h1>
+                <span id="driveInterfaceBadge" class="mono rounded-[4px] border border-[var(--line)] bg-[var(--surface-alt)] px-1.5 py-0.5 text-[11px] text-[var(--muted)]"></span>
+              </div>
+              <p class="mono mt-1 text-xs text-[var(--muted)]">
+                <span id="driveUsedLabel" class="font-medium text-[var(--ink)]"></span> usado ·
+                <span id="driveFreeLabel" class="font-medium text-[var(--ok)]"></span> livre
+              </p>
+            </div>
+
+            <div class="inline-flex rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] p-0.5" role="tablist" aria-label="Modo de visualização da grade">
+              <button type="button" data-lens="smart" class="lens-btn rounded-[3px] px-2.5 py-1 text-xs font-medium transition">Saúde SMART</button>
+              <button type="button" data-lens="usage" class="lens-btn rounded-[3px] px-2.5 py-1 text-xs font-medium transition">Ocupação</button>
+              <button type="button" data-lens="io" class="lens-btn rounded-[3px] px-2.5 py-1 text-xs font-medium transition">Temp / I/O</button>
+            </div>
+          </div>
+
+          <div class="mt-3.5">
+            <div id="usageSegmentedBar" class="flex h-2 w-full overflow-hidden rounded-[2px] bg-[var(--surface-alt)]"></div>
+            <div id="usageBreakdownLegend" class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted)]"></div>
+          </div>
+
+          <div class="mt-4 border-t border-[var(--line)] pt-4">
+            <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs text-[var(--muted)]">
+                <span class="font-medium text-[var(--ink)]">Mapa proporcional (416 blocos)</span>
+                <span class="mx-1">·</span>
+                <span id="gridLensSubtitle"></span>
+              </div>
+              <div id="gridLegend" class="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]"></div>
+            </div>
+
+            <div class="overflow-x-auto rounded-[4px] border border-[var(--line)] bg-[#ffffff] p-3">
+              <div id="slotGrid" class="gh-grid" role="grid" aria-label="Grade de blocos do disco"></div>
+            </div>
+
+            <div id="slotInspector" class="mt-2.5 flex flex-col justify-between gap-2 rounded-[4px] border border-[var(--line)] bg-[var(--surface-alt)] px-3 py-2 text-xs sm:flex-row sm:items-center">
+              <div class="flex items-center gap-2">
+                <span id="inspectorColorDot" class="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-black/15 bg-[#216e39]"></span>
+                <div class="min-w-0">
+                  <span id="inspectorTitle" class="mono font-medium text-[var(--ink)]">Passe o mouse ou clique em um bloco</span>
+                  <p id="inspectorDesc" class="truncate text-[11px] text-[var(--muted)]">Representação visual proporcional ao espaço usado e saúde SMART do disco.</p>
+                </div>
+              </div>
+              <div id="inspectorMetrics" class="mono flex shrink-0 flex-wrap items-center gap-3 text-[11px] text-[var(--muted)]"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel p-4">
+          <div class="mb-2.5 flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+              Atributos SMART — <span id="smartDriveName" class="text-[var(--ink)]"></span>
+            </h2>
+            <span id="smartOverallBadge" class="mono text-xs font-medium"></span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-[var(--line)] text-[11px] uppercase tracking-wider text-[var(--muted)]">
+                  <th class="py-2 pr-3 font-medium">ID</th>
+                  <th class="py-2 pr-3 font-medium">Atributo</th>
+                  <th class="py-2 pr-3 text-right font-medium">Valor Bruto</th>
+                  <th class="py-2 text-right font-medium">Estado</th>
+                </tr>
+              </thead>
+              <tbody id="smartTableBody" class="divide-y divide-[var(--line)]"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- VIEW 2: CLEANUP & LOG -->
+    <div id="view-cleanup" class="hidden grid-cols-1 gap-4 lg:grid-cols-12">
+      <section class="panel p-4 lg:col-span-7">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--ink)]">Limpeza Segura do PC</h2>
+            <p class="text-xs text-[var(--muted)]">Selecione caches e arquivos temporários seguros para esvaziar espaço nos discos.</p>
+          </div>
+          <span id="cleanupSelectedTotal" class="mono text-xs font-semibold text-[var(--accent)]">0.0 GB selecionados</span>
+        </div>
+
+        <div id="cleanupChecklist" class="mt-2 divide-y divide-[var(--line)]"></div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
+          <div class="flex items-center gap-2">
+            <button id="selectAllCleanupBtn" type="button" class="rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">
+              Selecionar tudo
+            </button>
+            <button id="rescanCleanupBtn" type="button" class="rounded-[4px] border border-[var(--line)] px-2.5 py-1.5 text-xs text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--ink)]">
+              Verificar novamente
+            </button>
+          </div>
+          <button id="executeCleanupBtn" type="button" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 text-xs font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-45">
+            <i data-lucide="eraser" class="h-3.5 w-3.5" aria-hidden="true"></i>
+            <span id="cleanupBtnText">Limpar selecionados</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel flex flex-col p-4 lg:col-span-5">
+        <div class="flex items-center justify-between border-b border-[var(--line)] pb-3">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--ink)]">Log de Limpeza</h2>
+            <p class="text-xs text-[var(--muted)]">Registro exato do que foi apagado e onde.</p>
+          </div>
+          <button id="clearCleanupLogBtn" type="button" class="text-xs text-[var(--muted)] hover:text-[var(--ink)]">Limpar log</button>
+        </div>
+
+        <div id="cleanupLogList" class="mono mt-3 flex-1 space-y-1.5 overflow-y-auto rounded-[4px] border border-[var(--line)] bg-[#ffffff] p-3 text-[11px] leading-relaxed text-[var(--ink)]" style="max-height: 360px;"></div>
+      </section>
+    </div>
+
+    <!-- VIEW 3: BASIC OPTIMIZATIONS -->
+    <div id="view-optimize" class="hidden grid-cols-1 gap-4 lg:grid-cols-12">
+      <section class="panel p-4 lg:col-span-8">
+        <div class="border-b border-[var(--line)] pb-3">
+          <h2 class="text-sm font-semibold text-[var(--ink)]">Otimizações Básicas &amp; Seguras</h2>
+          <p class="text-xs text-[var(--muted)]">Ajustes essenciais e reversíveis do Windows sem mexer em partes críticas do sistema.</p>
+        </div>
+
+        <div class="border-b border-[var(--line)] py-3.5">
+          <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <p class="text-xs font-semibold text-[var(--ink)]">Plano de Energia do Windows</p>
+              <p class="mt-0.5 text-xs text-[var(--muted)]">Escolha entre economia equilibrada, alto desempenho ou desempenho máximo.</p>
+            </div>
+            <div class="inline-flex rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] p-0.5" role="group" aria-label="Plano de Energia">
+              <button type="button" data-power-plan="balanced" class="power-plan-btn rounded-[3px] px-2.5 py-1 text-xs font-medium transition">Equilibrado</button>
+              <button type="button" data-power-plan="high" class="power-plan-btn rounded-[3px] px-2.5 py-1 text-xs font-medium transition">Alto Desempenho</button>
+              <button type="button" data-power-plan="ultimate" class="power-plan-btn rounded-[3px] px-2.5 py-1 text-xs font-medium transition">Máximo</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="optimizationsList" class="divide-y divide-[var(--line)]"></div>
+      </section>
+
+      <aside class="panel p-4 lg:col-span-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Nota de Segurança</h2>
+        <div class="mt-3 space-y-3 text-xs">
+          <div class="rounded-[4px] border border-[var(--line)] bg-[#ffffff] p-3">
+            <span class="text-[var(--muted)]">Espaço recuperável por ajustes</span>
+            <p id="optSpaceSaved" class="mono mt-1 text-lg font-semibold text-[var(--ok)]">0.0 GB</p>
+          </div>
+          <div class="rounded-[4px] border border-[var(--line)] bg-[var(--surface-alt)] p-3 text-[11px] text-[var(--muted)]">
+            Nenhum ajuste aqui altera registro crítico, desativa Windows Defender ou remove drivers. Caso o Windows negue acesso, clique em <strong class="text-[var(--ink)]">Abrir como Admin</strong> no topo.
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- VIEW 4: SYSTEM LOGS & BSOD -->
+    <div id="view-logs" class="hidden space-y-4">
+      <section class="panel p-4">
+        <div class="flex flex-col gap-3 border-b border-[var(--line)] pb-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--ink)]">Logs do Sistema &amp; Detector de Tela Azul (BSOD)</h2>
+            <p id="minidumpSummaryText" class="text-xs text-[var(--muted)]">Leitura de Minidumps e Visualizador de Eventos.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-log-filter="all" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Todos</button>
+            <button type="button" data-log-filter="bsod" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Tela Azul (BSOD)</button>
+            <button type="button" data-log-filter="disk" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Disco / NTFS</button>
+            <button type="button" data-log-filter="power" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Energia / Boot</button>
+            <button id="copyLogsAiBtn" type="button" class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">
+              <i data-lucide="bot" class="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true"></i>
+              <span>Copiar Logs p/ IA (.md)</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="systemLogsList" class="mt-3 divide-y divide-[var(--line)]"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Spec Card Modal -->
+  <div id="specModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="specModalTitle">
+    <div class="panel w-full max-w-md overflow-hidden shadow-xl">
+      <div class="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
+        <h3 id="specModalTitle" class="text-sm font-semibold text-[var(--ink)]">Spec Card Compartilhável</h3>
+        <button id="closeSpecModalBtn" type="button" aria-label="Fechar janela" class="rounded-[4px] p-1 text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--ink)]">
+          <i data-lucide="x" class="h-4 w-4" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="p-4">
+        <div class="rounded-[4px] border border-[var(--line)] bg-[#ffffff] p-3.5">
+          <div class="flex items-baseline justify-between border-b border-[var(--line)] pb-2">
+            <div>
+              <p class="mono text-[11px] uppercase tracking-wider text-[var(--accent)]">Kerno Snapshot</p>
+              <h4 id="modalHostname" class="text-sm font-semibold text-[var(--ink)]">PC-LOCAL</h4>
+            </div>
+            <span id="modalDriveCount" class="mono text-xs font-semibold text-[var(--ok)]">—</span>
+          </div>
+          <dl id="modalSpecsList" class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs"></dl>
+          <div class="mt-3 border-t border-[var(--line)] pt-2.5">
+            <p class="mb-1.5 text-[11px] text-[var(--muted)]">Amostra da grade SMART (<span id="modalDriveLabel">C:\</span>):</p>
+            <div class="overflow-x-auto">
+              <div id="modalMiniGrid" class="gh-mini-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3.5 flex justify-end">
+          <button id="copyMarkdownBtn" type="button" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-accent)] hover:bg-[var(--accent-hover)]">
+            <i data-lucide="copy" class="h-3.5 w-3.5" aria-hidden="true"></i>
+            <span>Copiar resumo Markdown</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Busy Action Overlay -->
+  <div id="actionBusyOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/30 p-4" role="status" aria-live="assertive">
+    <div class="panel flex w-full max-w-xs items-center gap-3 p-4 shadow-lg">
+      <div class="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[var(--line-strong)] border-t-[var(--accent)]"></div>
+      <div class="min-w-0">
+        <p id="actionBusyTitle" class="text-xs font-semibold text-[var(--ink)]">Aplicando ajuste no Windows...</p>
+        <p class="text-[11px] text-[var(--muted)]">Aguarde a confirmação antes de sair.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" aria-live="polite" class="pointer-events-none fixed bottom-4 right-4 z-50 translate-y-3 rounded-[4px] border border-[var(--line-strong)] bg-[var(--ink)] px-3 py-2 text-xs text-white opacity-0 shadow-md transition-all duration-200"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
