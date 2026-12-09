@@ -328,9 +328,10 @@ fn query_motherboard_platform() -> MotherboardInfo {
 fn query_motherboard_platform() -> MotherboardInfo {
     let read_dmi = |file: &str, fallback: &str| -> String {
         std::fs::read_to_string(format!("/sys/devices/virtual/dmi/id/{}", file))
+            .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|_| fallback.to_string())
+            .unwrap_or_else(|| fallback.to_string())
     };
     MotherboardInfo {
         manufacturer: read_dmi("board_vendor", "Linux"),
