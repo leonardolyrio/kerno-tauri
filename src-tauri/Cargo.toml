@@ -1,6 +1,6 @@
 [package]
 name = "kerno"
-version = "0.1.0"
+version = "0.2.0"
 description = "Kerno — Diagnóstico visual de hardware, discos SMART, limpeza segura e logs do PC"
 authors = ["Kerno"]
 edition = "2021"

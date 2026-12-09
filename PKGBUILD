@@ -1,6 +1,6 @@
 # Maintainer: Leonardo Lyrio <https://github.com/leonardolyrio/kerno-tauri>
 pkgname=kerno
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Diagnóstico visual de hardware, saúde de discos (SMART), limpeza segura, serviços e logs do sistema"
 arch=('x86_64')
