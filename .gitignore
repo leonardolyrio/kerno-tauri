@@ -16,3 +16,5 @@ Thumbs.db
 *.log
 .vscode/*
 !.vscode/extensions.json
+src-tauri/icons/android/
+src-tauri/icons/ios/

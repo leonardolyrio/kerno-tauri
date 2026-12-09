@@ -5,13 +5,14 @@
 <h1 align="center">Kerno</h1>
 
 <p align="center">
-  Diagnóstico visual de hardware, saúde de discos (SMART) em grade estilo GitHub, limpeza segura com log, otimizações reversíveis e detector de Tela Azul (BSOD) para Windows — leve (~10 MB de RAM) e construído com <strong>Tauri v2 + Rust</strong>.
+  Diagnóstico visual de hardware, saúde de discos (SMART) em grade estilo GitHub, limpeza segura com log, otimizações reversíveis e detector de Tela Azul (BSOD) para **Windows e Linux** — leve (~10 MB de RAM) e construído com <strong>Tauri v2 + Rust</strong>.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Tauri-v2-24C8D8?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Rust-Backend-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/Linux-AppImage%20%7C%20deb%20%7C%20Arch-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux" />
   <img src="https://img.shields.io/badge/License-MIT-146c43?style=flat-square" alt="MIT License" />
 </p>
 
@@ -90,8 +91,8 @@ flowchart LR
 
 ```bash
 # 1. Clone o repositório
-git clone https://github.com/SEU-USUARIO/kerno.git
-cd kerno
+git clone https://github.com/leonardolyrio/kerno-tauri.git
+cd kerno-tauri
 
 # 2. Instale as dependências do frontend
 npm install
@@ -112,6 +113,18 @@ npm run tauri build
 Os arquivos compilados serão gerados em:
 - **Executável portátil:** `src-tauri/target/release/kerno.exe`
 - **Instalador Windows:** `src-tauri/target/release/bundle/nsis/Kerno_0.1.0_x64-setup.exe`
+
+---
+
+### Opção 3: Instalar nativamente no Arch Linux (`PKGBUILD`)
+
+Para instalar o **Kerno** como programa nativo no menu de aplicativos e dock no Arch Linux (ou EndeavourOS/Manjaro) usando o `PKGBUILD` incluído na raiz:
+
+```bash
+git clone https://github.com/leonardolyrio/kerno-tauri.git
+cd kerno-tauri
+makepkg -si
+```
 
 ---
 

@@ -16,8 +16,8 @@
       --surface-alt: #e4e4e0;
       --ink: #1c1d1f;
       --muted: #5c5e62;
-      --line: rgba(28, 29, 31, 0.14);
-      --line-strong: rgba(28, 29, 31, 0.28);
+      --line: rgba(28, 29, 31, 0.09);
+      --line-strong: rgba(28, 29, 31, 0.13);
       --accent: #ad4515;
       --accent-hover: #8f3810;
       --on-accent: #ffffff;
@@ -40,6 +40,37 @@
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
+    }
+
+
+    /* Custom thin black scrollbar without arrows */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #1c1d1f transparent;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background-color: #1c1d1f;
+      border-radius: 9999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: #000000;
     }
 
     .mono {
@@ -421,7 +452,7 @@
               <h2 class="text-sm font-semibold text-[var(--ink)]">Serviços em Segundo Plano</h2>
               <p class="text-xs text-[var(--muted)]">Controle rápido para serviços como Jellyfin, Tailscale, Docker e outros detectados.</p>
             </div>
-            <button id="refreshServicesBtn" type="button" class="rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">
+            <button id="refreshServicesBtn" type="button" class="rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">
               Atualizar
             </button>
           </div>
@@ -549,7 +580,7 @@
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
           <div class="flex items-center gap-2">
-            <button id="selectAllCleanupBtn" type="button" class="rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">
+            <button id="selectAllCleanupBtn" type="button" class="rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">
               Selecionar tudo
             </button>
             <button id="rescanCleanupBtn" type="button" class="rounded-[4px] border border-[var(--line)] px-2.5 py-1.5 text-xs text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--ink)]">
@@ -628,7 +659,7 @@
             <button type="button" data-log-filter="bsod" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Tela Azul (BSOD)</button>
             <button type="button" data-log-filter="disk" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Disco / NTFS</button>
             <button type="button" data-log-filter="power" class="log-filter-btn rounded-[4px] border px-2.5 py-1 text-xs font-medium">Energia / Boot</button>
-            <button id="copyLogsAiBtn" type="button" class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">
+            <button id="copyLogsAiBtn" type="button" class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">
               <i data-lucide="bot" class="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true"></i>
               <span>Copiar Logs p/ IA (.md)</span>
             </button>

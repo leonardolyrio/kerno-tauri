@@ -31,6 +31,7 @@ pub struct SystemLogsReport {
     pub entries: Vec<SystemLogEntry>,
 }
 
+#[cfg(target_os = "windows")]
 fn translate_bugcheck(hex_code: &str) -> (&'static str, &'static str, &'static str) {
     let lower = hex_code.to_lowercase();
     let norm = lower
@@ -104,7 +105,20 @@ fn run_ps_json(script: &str) -> Option<Value> {
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_events() -> Vec<SystemLogEntry> {
+fn query_platform_events() -> (usize, Vec<SystemLogEntry>) {
+    let minidump_dir = Path::new("C:\\Windows\\Minidump");
+    let minidump_count = if minidump_dir.exists() {
+        fs::read_dir(minidump_dir)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("dmp"))
+                    .count()
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+
     let script = r#"
         $events = @()
         try {
@@ -130,7 +144,7 @@ fn query_windows_events() -> Vec<SystemLogEntry> {
 
     let mut entries = Vec::new();
     let Some(val) = run_ps_json(script) else {
-        return entries;
+        return (minidump_count, entries);
     };
 
     let arr = match val {
@@ -200,32 +214,89 @@ fn query_windows_events() -> Vec<SystemLogEntry> {
         }
     }
 
-    entries
+    (minidump_count, entries)
 }
 
-#[cfg(not(target_os = "windows"))]
-fn query_windows_events() -> Vec<SystemLogEntry> {
-    Vec::new()
+#[cfg(target_os = "linux")]
+fn query_platform_events() -> (usize, Vec<SystemLogEntry>) {
+    let crash_dir = Path::new("/var/crash");
+    let crash_count = if crash_dir.exists() {
+        fs::read_dir(crash_dir)
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+
+    let mut entries = Vec::new();
+    let Ok(output) = Command::new("journalctl")
+        .args(["-p", "0..3", "-n", "15", "-o", "json", "--no-pager"])
+        .output()
+    else {
+        return (crash_count, entries);
+    };
+
+    if !output.status.success() {
+        return (crash_count, entries);
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    for (idx, line) in text.lines().enumerate() {
+        let Ok(val) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let msg = val
+            .get("MESSAGE")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Erro de sistema")
+            .to_string();
+        let unit = val
+            .get("_SYSTEMD_UNIT")
+            .or_else(|| val.get("SYSLOG_IDENTIFIER"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("kernel")
+            .to_string();
+        let prio = val
+            .get("PRIORITY")
+            .and_then(|v| v.as_str())
+            .unwrap_or("3");
+
+        let msg_lower = msg.to_lowercase();
+        let category = if msg_lower.contains("nvme") || msg_lower.contains("ata") || msg_lower.contains("ext4") || msg_lower.contains("btrfs") {
+            "disk"
+        } else if prio == "0" || prio == "1" || prio == "2" || msg_lower.contains("panic") || msg_lower.contains("oom") {
+            "bsod"
+        } else {
+            "power"
+        };
+
+        let severity = if category == "bsod" { "crit" } else { "warn" };
+
+        entries.push(SystemLogEntry {
+            id: format!("linux-journal-{}", idx),
+            category: category.to_string(),
+            severity: severity.to_string(),
+            date: "Journald".to_string(),
+            title: format!("{} ({})", unit, if category == "bsod" { "Erro Crítico" } else { "Aviso" }),
+            code: format!("Prio {}", prio),
+            culprit: unit,
+            summary: msg,
+            fix: "Verifique detalhes completos com 'journalctl -xe' no terminal.".to_string(),
+        });
+    }
+
+    (crash_count, entries)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn query_platform_events() -> (usize, Vec<SystemLogEntry>) {
+    (0, Vec::new())
 }
 
 #[tauri::command]
 pub async fn scan_system_logs() -> Result<SystemLogsReport, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let minidump_dir = Path::new("C:\\Windows\\Minidump");
-        let minidump_count = if minidump_dir.exists() {
-            fs::read_dir(minidump_dir)
-                .map(|rd| {
-                    rd.flatten()
-                        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("dmp"))
-                        .count()
-                })
-                .unwrap_or(0)
-        } else {
-            0
-        };
-
-        let entries = query_windows_events();
-
+        let (minidump_count, entries) = query_platform_events();
         SystemLogsReport {
             minidump_count,
             entries,

@@ -187,8 +187,8 @@ function buildFallbackData() {
       ]
     },
     services: [
-      { name: 'JellyfinServer', displayName: 'Jellyfin Media Server', status: 'Running' },
-      { name: 'Tailscale', displayName: 'Tailscale VPN', status: 'Running' }
+      { name: 'proc:jellyfin', displayName: 'Jellyfin Media Server', status: 'Running', kind: 'process', canPause: false },
+      { name: 'Tailscale', displayName: 'Tailscale VPN', status: 'Running', kind: 'service', canPause: false }
     ]
   };
 }
@@ -225,6 +225,9 @@ async function pollLiveMetrics() {
       if (live.gpuUsagePercent !== null && live.gpuUsagePercent !== undefined) {
         state.extendedData.gpu.usagePercent = live.gpuUsagePercent;
       }
+    }
+    if (state.extendedData?.motherboard && live.cpuTempCelsius !== null && live.cpuTempCelsius !== undefined) {
+      state.extendedData.motherboard.cpuTempCelsius = live.cpuTempCelsius;
     }
 
     renderHeaderAndKpis();
@@ -560,9 +563,21 @@ function renderHomeDiskDonut() {
   document.getElementById('homeDonutPct').textContent = `${Math.round(pct)}%`;
   document.getElementById('homeDonutTitle').textContent = title;
   document.getElementById('homeDonutSub').textContent = sub;
-  document.getElementById('homeDonutUsedGb').textContent = `${usedGb.toFixed(1)} GB`;
-  document.getElementById('homeDonutFreeGb').textContent = `${freeGb.toFixed(1)} GB`;
-  document.getElementById('homeDonutTotalGb').textContent = `${totalGb.toFixed(1)} GB`;
+  const formatStorageSize = (gb, roundCapacity = false) => {
+    if (gb >= 1000) {
+      const tb = gb / 1024;
+      if (roundCapacity) {
+        const rounded = Math.round(tb * 10) / 10;
+        return Number.isInteger(rounded) ? `${rounded} TB` : `${rounded.toFixed(1)} TB`;
+      }
+      return `${tb.toFixed(2)} TB`;
+    }
+    return `${gb.toFixed(1)} GB`;
+  };
+
+  document.getElementById('homeDonutUsedGb').textContent = formatStorageSize(usedGb);
+  document.getElementById('homeDonutFreeGb').textContent = formatStorageSize(freeGb);
+  document.getElementById('homeDonutTotalGb').textContent = formatStorageSize(totalGb, true);
 }
 
 function renderHomeServices() {
@@ -582,6 +597,13 @@ function renderHomeServices() {
       : 'bg-[var(--surface-alt)] text-[var(--muted)]';
     const statusLabel = isRunning ? 'Rodando' : isPaused ? 'Pausado' : 'Parado';
 
+    const cleanName = svc.name.replace(/^(proc:|user:)/, '');
+    const kindLabel = svc.kind === 'process'
+      ? 'App em 2º plano'
+      : svc.kind === 'user_service'
+      ? 'Serviço do usuário'
+      : 'Serviço do sistema';
+
     return `
       <div class="flex flex-wrap items-center justify-between gap-2 py-3">
         <div class="min-w-0">
@@ -589,15 +611,15 @@ function renderHomeServices() {
             <span class="truncate text-xs font-semibold text-[var(--ink)]">${svc.displayName}</span>
             <span class="mono rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium ${badgeClass}">${statusLabel}</span>
           </div>
-          <p class="mono mt-0.5 text-[11px] text-[var(--muted)]">${svc.name}</p>
+          <p class="mono mt-0.5 text-[11px] text-[var(--muted)]">${cleanName} · ${kindLabel}</p>
         </div>
         <div class="flex items-center gap-1.5">
           ${isRunning
-            ? `<button type="button" data-svc="${svc.name}" data-act="pause" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] hover:bg-[var(--surface-alt)]">Pausar</button>
-               <button type="button" data-svc="${svc.name}" data-act="stop" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--crit)] hover:bg-[var(--surface-alt)]">Parar</button>`
-            : `<button type="button" data-svc="${svc.name}" data-act="start" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ok)] hover:bg-[var(--surface-alt)]">Iniciar</button>`
+            ? `${svc.canPause ? `<button type="button" data-svc="${svc.name}" data-act="pause" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">Pausar</button>` : ''}
+               <button type="button" data-svc="${svc.name}" data-act="stop" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--crit)] transition hover:bg-[var(--surface-alt)]">Parar</button>`
+            : `<button type="button" data-svc="${svc.name}" data-act="start" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ok)] transition hover:bg-[var(--surface-alt)]">Iniciar</button>`
           }
-          <button type="button" data-svc="${svc.name}" data-act="restart" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] hover:bg-[#dcdcd7]">Reiniciar</button>
+          <button type="button" data-svc="${svc.name}" data-act="restart" class="svc-act-btn rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">Reiniciar</button>
         </div>
       </div>
     `;
@@ -863,7 +885,7 @@ function renderDiagnostics() {
           <button type="button" data-dismiss-id="${a.id}" class="dismiss-alert-btn shrink-0 text-[11px] text-[var(--muted)] hover:text-[var(--ink)]" title="Marcar como visto">Visto ✓</button>
         </div>
         <p class="mt-0.5 text-xs text-[var(--muted)]">${a.desc}</p>
-        <button type="button" data-go-view="${a.view}" class="go-view-btn mt-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--ink)]">${a.action}</button>
+        <button type="button" data-go-view="${a.view}" class="go-view-btn mt-1.5 rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-alt)]">${a.action}</button>
       </div>
     `).join('')
     : '<p class="py-3 text-xs text-[var(--muted)]">Tudo limpo — nenhum alerta pendente.</p>';

@@ -71,11 +71,69 @@ pub struct LiveMetrics {
     pub ram_usage_percent: f64,
     pub gpu_temp_celsius: Option<i32>,
     pub gpu_usage_percent: Option<i32>,
+    pub cpu_temp_celsius: Option<i32>,
 }
 
 fn bytes_to_gb(bytes: u64) -> f64 {
     let gb = bytes as f64 / 1_073_741_824.0;
     (gb * 10.0).round() / 10.0
+}
+
+#[cfg(target_os = "linux")]
+pub fn read_linux_cpu_temp() -> Option<i32> {
+    let hwmon_dir = std::path::Path::new("/sys/class/hwmon");
+    let entries = std::fs::read_dir(hwmon_dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = std::fs::read_to_string(p.join("name"))
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        if matches!(name.as_str(), "coretemp" | "k10temp" | "zenpower" | "acpitz") {
+            if let Ok(raw) = std::fs::read_to_string(p.join("temp1_input")) {
+                if let Ok(milli) = raw.trim().parse::<i32>() {
+                    let c = (milli as f64 / 1000.0).round() as i32;
+                    if c > 10 && c < 120 {
+                        return Some(c);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn read_linux_cpu_temp() -> Option<i32> {
+    None
+}
+
+fn parse_nvidia_temp_fallback(exe: &str) -> Option<i32> {
+    let mut cmd = Command::new(exe);
+    cmd.args(["-q", "-d", "TEMPERATURE"]);
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        if line.contains("GPU Current Temp") {
+            if let Some(val_part) = line.split(':').nth(1) {
+                let digits: String = val_part.chars().take_while(|c| !c.is_alphabetic()).collect();
+                if let Ok(t_f) = digits.trim().replace(',', ".").parse::<f64>() {
+                    let t = t_f.round() as i32;
+                    if t > 0 && t < 120 {
+                        return Some(t);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 fn query_nvidia_live() -> (Option<i32>, Option<i32>) {
@@ -100,12 +158,44 @@ fn query_nvidia_live() -> (Option<i32>, Option<i32>) {
                 let first = text.lines().next().unwrap_or("");
                 let parts: Vec<&str> = first.split(',').map(|s| s.trim()).collect();
                 if parts.len() >= 2 {
-                    return (parts[0].parse::<i32>().ok(), parts[1].parse::<i32>().ok());
+                    let temp = parts[0]
+                        .replace(',', ".")
+                        .parse::<f64>()
+                        .ok()
+                        .map(|v| v.round() as i32)
+                        .or_else(|| parse_nvidia_temp_fallback(exe));
+                    let usage = parts[1]
+                        .replace(',', ".")
+                        .parse::<f64>()
+                        .ok()
+                        .map(|v| v.round() as i32);
+                    return (temp, usage);
                 }
             }
         }
     }
     (None, None)
+}
+
+fn should_skip_disk(mount: &str, fs_name: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let fs_lower = fs_name.to_lowercase();
+        if matches!(
+            fs_lower.as_str(),
+            "tmpfs" | "devtmpfs" | "squashfs" | "overlay" | "proc" | "sysfs" | "vfat"
+        ) {
+            if fs_lower == "vfat" && mount != "/boot/efi" && mount != "/boot" {
+                return false;
+            }
+            return true;
+        }
+        if mount.starts_with("/snap") || mount.starts_with("/boot") || mount.starts_with("/sys") || mount.starts_with("/run") {
+            return true;
+        }
+    }
+    let _ = (mount, fs_name);
+    false
 }
 
 fn scan_system_sync() -> Result<SystemScanResult, String> {
@@ -138,7 +228,7 @@ fn scan_system_sync() -> Result<SystemScanResult, String> {
 
     let sys_info = SystemInfo {
         hostname: System::host_name().unwrap_or_else(|| "PC-LOCAL".to_string()),
-        os_name: System::name().unwrap_or_else(|| "Windows".to_string()),
+        os_name: System::name().unwrap_or_else(|| "SO".to_string()),
         os_version: System::os_version().unwrap_or_else(|| "".to_string()),
         uptime_seconds: System::uptime(),
     };
@@ -151,10 +241,15 @@ fn scan_system_sync() -> Result<SystemScanResult, String> {
         if total == 0 {
             continue;
         }
+        let mount = disk.mount_point().to_string_lossy().to_string();
+        let fs_name = disk.file_system().to_string_lossy().to_string();
+        if should_skip_disk(&mount, &fs_name) {
+            continue;
+        }
+
         let free = disk.available_space();
         let used = total.saturating_sub(free);
 
-        let mount = disk.mount_point().to_string_lossy().to_string();
         let raw_name = disk.name().to_string_lossy().trim().to_string();
         let name = if raw_name.is_empty() {
             format!("Unidade {}", mount)
@@ -174,7 +269,7 @@ fn scan_system_sync() -> Result<SystemScanResult, String> {
             id: format!("disk-{}", idx),
             letter: mount,
             name,
-            file_system: disk.file_system().to_string_lossy().to_string(),
+            file_system: fs_name,
             kind,
             total_gb: bytes_to_gb(total),
             used_gb: bytes_to_gb(used),
@@ -238,6 +333,7 @@ pub async fn poll_live_metrics() -> Result<LiveMetrics, String> {
         };
 
         let (gpu_temp_celsius, gpu_usage_percent) = query_nvidia_live();
+        let cpu_temp_celsius = read_linux_cpu_temp();
 
         LiveMetrics {
             cpu_usage_percent,
@@ -247,6 +343,7 @@ pub async fn poll_live_metrics() -> Result<LiveMetrics, String> {
             ram_usage_percent,
             gpu_temp_celsius,
             gpu_usage_percent,
+            cpu_temp_celsius,
         }
     })
     .await
