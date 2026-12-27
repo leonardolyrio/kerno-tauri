@@ -19,7 +19,7 @@
 ---
 
 <!-- Coloque sua captura de tela em docs/screenshot.png para exibir aqui -->
-![Kerno — Interface principal](docs/screenshot.png)
+
 
 ## Funcionalidades Principais
 
